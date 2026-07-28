@@ -45,49 +45,49 @@ You are provided with the following logs, already ingested into an ELK deploymen
 
 On the desktop, I found a README file explaining how to launch Kibana.
 
-![Figure 1: Tools and files provided in the lab environment.](Images/01-Files-and-tools.png)
+![Figure 1: Tools and files provided in the lab environment.](Images/01-Files-and-tools.png.png)
 *Figure 1: Tools and files provided in the lab environment.*
 
 After launching Kibana, I opened the Discover page and adjusted the time range to include the logs provided with the lab.
 
-![Figure 2: Time range adjusted to display the lab’s log data.](Images/02-Date-range.png)
+![Figure 2: Time range adjusted to display the lab’s log data.](Images/02-Date-range.png.png)
 *Figure 2: Time range adjusted to display the lab’s log data.*
 
 The first question asked for the hostname of the compromised server. Reviewing the authentication logs showed `APPSERV-Chicago` as the host associated with the activity. The same logs also contained both successful and failed authentication attempts.
 
-![Figure 3: Authentication logs showing the hostname APPSERV-Chicago.](Images/03-Authentication-log-hostname.png)
+![Figure 3: Authentication logs showing the hostname APPSERV-Chicago.](Images/03-Authentication-log-hostname.png.png)
 *Figure 3: Authentication logs showing the hostname `APPSERV-Chicago`.*
 
 ### Identifying the attacker and initial access
 
 I began by separating expected access from suspicious activity. Dwight’s laptop was expected to connect from the `192.168.1.0/24` network, while the reported anomalous traffic originated from the `10.x.x.x` range. Filtering the authentication logs with `message: "failed password"` returned 71 failed login events. These events showed repeated SSH authentication attempts from the suspicious source IP address `10.0.2.5`, using multiple ephemeral source ports.
 
-![Figure 4: Failed SSH authentication attempts originating from 10.0.2.5.](Images/04-Failed-SSH-attempts.png)
+![Figure 4: Failed SSH authentication attempts originating from 10.0.2.5.](Images/04-Failed-SSH-attempts.png.png)
 *Figure 4: Failed SSH authentication attempts originating from `10.0.2.5`.*
 
 Using the identified source IP address, I added a second filter for `accepted` and found two successful authentication events.
 
-![Figure 5: Successful SSH authentication events associated with 10.0.2.5.](Images/05-Successful-SSH-authentication.png)
+![Figure 5: Successful SSH authentication events associated with 10.0.2.5.](Images/05-Successful-SSH-authentication.png.png)
 *Figure 5: Successful SSH authentication events associated with `10.0.2.5`.*
 
 I then filtered the authentication logs using the successful `sshd` process ID, `21204`. This revealed the full SSH session from `10.0.2.5` to the application server at `10.0.2.13`. The logs showed that the attacker authenticated as the `vagrant` user and connected to the server’s SSH service on the nonstandard destination port `44322`. 
 
-![Figure 6: SSH session associated with process ID 21204.](Images/06-SSH-session-PID-21204.png)
+![Figure 6: SSH session associated with process ID 21204.](Images/06-SSH-session-PID-21204.png.png)
 *Figure 6: SSH session associated with process ID `21204`, showing the compromised `vagrant` account and destination port `44322`.*
 
 To identify the password-cracking tool, I filtered the authentication logs by user agent. The resulting events contained references to `Hydra`, indicating that the attacker used the Hydra login-cracking tool during the SSH password attack.
 
-![Figure 7: User-agent filtering revealing Hydra activity.](Images/07-Hydra-user-agent.png)
+![Figure 7: User-agent filtering revealing Hydra activity.](Images/07-Hydra-user-agent.png.png)
 *Figure 7: User-agent filtering revealing Hydra activity associated with the SSH password attack.*
 
 ### Tracing attacker commands and the first download
 
 After identifying the successful SSH session, I filtered the authentication logs using the associated `sshd` process ID, `21204`. This showed that the session created child process PID `21459`. I then pivoted to the `auditd` logs, where PID `21459` was associated with a Bash shell running as PID `21460`. Filtering for processes launched by PID `21460` and reviewing them chronologically showed that the attacker’s first command was `ls`.
 
-![Figure 8: Process chain linking the SSH session to Bash PID 21460.](Images/08-SSH-process-chain.png)
+![Figure 8: Process chain linking the SSH session to Bash PID 21460.](Images/08-SSH-process-chain.png.png)
 *Figure 8: Process chain linking the successful SSH session to Bash shell PID `21460`.*
 
-![Figure 9: Commands launched from Bash PID 21460.](Images/09-Bash-PID-21460-commands.png)
+![Figure 9: Commands launched from Bash PID 21460.](Images/09-Bash-PID-21460-commands.png.png)
 *Figure 9: Commands launched from Bash PID `21460`, showing `ls` as the attacker’s first command.*
 
 I continued tracing commands launched from the attacker’s Bash shell, PID `21460`, and identified a child process running `wget` as PID `23339`. This showed that the attacker used `wget` to retrieve a remote file. I then pivoted to audit event ID `46061`, which grouped the records for that execution and revealed the full download command. The URL showed that the attacker connected to `raw.githubusercontent.com` and downloaded `linpeas.sh`.
@@ -96,10 +96,10 @@ I continued tracing commands launched from the attacker’s Bash shell, PID `214
 https://raw.githubusercontent.com/carlospolop/privilege-escalation-awesome-scripts-suite/master/linPEAS/linpeas.sh
 ```
 
-![Figure 10: Bash PID 21460 launching wget as child process PID 23339.](Images/10-First-wget-process.png)
+![Figure 10: Bash PID 21460 launching wget as child process PID 23339.](Images/10-First-wget-process.png.png)
 *Figure 10: Bash PID `21460` launching `wget` as child process PID `23339`.*
 
-![Figure 11: Audit event 46061 revealing the LinPEAS download URL.](Images/11-LinPEAS-download-URL.png)
+![Figure 11: Audit event 46061 revealing the LinPEAS download URL.](Images/11-LinPEAS-download-URL.png.png)
 *Figure 11: Audit event `46061` revealing the full URL used to download `linpeas.sh` from `raw.githubusercontent.com`.*
 
 Based on this evidence, the first domain contacted was `raw.githubusercontent.com`, and the downloaded file was `linpeas.sh`.
@@ -108,23 +108,23 @@ Based on this evidence, the first domain contacted was `raw.githubusercontent.co
 
 Continuing through the attacker’s shell timeline, I found the command `sudo --version`, indicating that the attacker was checking the installed `sudo` version. Audit event `75043` confirmed the command. Shortly afterward, an `EXECVE` record showed `python3 49521.py`, identifying the attempted exploit as `CVE-2021-3156`, also known as Baron Samedit.
 
-![Figure 12: Bash PID 21460 launching sudo.](Images/12-Sudo-process.png)
+![Figure 12: Bash PID 21460 launching sudo.](Images/12-Sudo-process.png.png)
 *Figure 12: Bash PID `21460` launching the `sudo` utility.*
 
-![Figure 13: Audit event 75043 confirming sudo --version.](Images/13-Sudo-version-check.png)
+![Figure 13: Audit event 75043 confirming sudo --version.](Images/13-Sudo-version-check.png.png)
 *Figure 13: Audit event `75043` confirming the `sudo --version` command.*
 
-![Figure 14: Python 3 executing the CVE-2021-3156 exploit script.](Images/14-CVE-2021-3156-exploit.png)
+![Figure 14: Python 3 executing the CVE-2021-3156 exploit script.](Images/14-CVE-2021-3156-exploit.png.png)
 *Figure 14: The attacker executing `49521.py` with Python 3 in an attempt to exploit CVE-2021-3156.*
 
 ### Downloading and executing the second script
 
 I continued reviewing commands launched from Bash PID `21460` and identified the next `wget` execution at `10:16:49`. I then pivoted to audit event ID `75114`, where the related `EXECVE` record revealed the full command. The attacker downloaded `upload_btlo.sh` from `134430fcb321.ngrok.io`.
 
-![Figure 15: Bash PID 21460 launching the second wget process.](Images/15-Second-wget-process.png)
+![Figure 15: Bash PID 21460 launching the second wget process.](Images/15-Second-wget-process.png.png)
 *Figure 15: Bash PID `21460` launching the second `wget` process at `10:16:49`.*
 
-![Figure 16: Audit event 75114 revealing the upload script download URL.](Images/16-Upload-script-download-URL.png)
+![Figure 16: Audit event 75114 revealing the upload script download URL.](Images/16-Upload-script-download-URL.png.png)
 *Figure 16: Audit event `75114` revealing the download of `upload_btlo.sh` from `134430fcb321.ngrok.io`.*
 
 After identifying the downloaded script, I traced the next Bash execution under PID `21460`. Audit event `75123` showed the attacker running `chmod +x upload_btlo.sh`, making the script executable. A subsequent event referenced `./upload_btlo.sh` and created Bash PID `10921`. Filtering for activity associated with PID `10921` revealed two child `curl` processes. I then pivoted to audit event `75137`, which exposed the full command used to upload `/etc/passwd` to `https://134430fcb321.ngrok.io/upload`.
@@ -133,7 +133,7 @@ After identifying the downloaded script, I traced the next Bash execution under 
 chmod +x upload_btlo.sh
 ```
 
-![Figure 17: Audit event 75123 making upload_btlo.sh executable.](Images/17-Upload-script-chmod.png)
+![Figure 17: Audit event 75123 making upload_btlo.sh executable.](Images/17-Upload-script-chmod.png.png)
 *Figure 17: Audit event `75123` showing `chmod +x upload_btlo.sh`.*
 
 Audit event `75136` then showed a `PATH` record referencing:
@@ -142,13 +142,13 @@ Audit event `75136` then showed a `PATH` record referencing:
 ./upload_btlo.sh
 ```
 
-![Figure 18: Audit event 75136 linking upload_btlo.sh to Bash PID 10921.](Images/18-Upload-script-Bash-process.png)
+![Figure 18: Audit event 75136 linking upload_btlo.sh to Bash PID 10921.](Images/18-Upload-script-Bash-process.png.png)
 *Figure 18: Audit event `75136` linking `./upload_btlo.sh` to Bash process PID `10921`.*
 
-![Figure 19: Bash PID 10921 launching curl child processes.](Images/19-Curl-child-processes.png)
+![Figure 19: Bash PID 10921 launching curl child processes.](Images/19-Curl-child-processes.png.png)
 *Figure 19: Filtering on PID `10921` revealed child `curl` processes launched by the downloaded script.*
 
-![Figure 20: Audit event 75137 revealing the passwd upload command.](Images/20-Passwd-upload-command.png)
+![Figure 20: Audit event 75137 revealing the passwd upload command.](Images/20-Passwd-upload-command.png.png)
 *Figure 20: Audit event `75137` revealing the `curl` command used to upload `/etc/passwd` to the remote endpoint.*
 
 Audit event `75137` revealed:
@@ -171,7 +171,7 @@ The `curl` command showed that `/etc/passwd` was transferred from the compromise
 
 To identify the attacker’s cleanup activity, I filtered for `rm` executions associated with Bash PID `21460`. The resulting command removed four files in a single execution: `49521.py`, `btlo.zip`, `fakepasswd`, and `linpeas.sh`.
 
-![Figure 21: Audit event 75210 showing deletion of four files.](Images/21-File-deletion-command.png)
+![Figure 21: Audit event 75210 showing deletion of four files.](Images/21-File-deletion-command.png.png)
 *Figure 21: Audit event `75210` showing a single `rm` command used to delete four files.*
 
 ## Conclusion
